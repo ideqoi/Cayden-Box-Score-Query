@@ -161,6 +161,7 @@
       { id: 'pts', label: 'Points (PTS)', type: 'num' },
       { id: 'glassesOrContacts', label: 'Vision (G / C)', type: 'str' },
       { id: 'result', label: 'Result (W / L)', type: 'str' },
+      { id: 'margin', label: 'Margin of Victory/Loss', type: 'num' },
       { id: 'trueShots', label: 'True Shots', type: 'num' },
       { id: 'tsPerMin', label: 'True Shots / Min (TS/Min)', type: 'num' },
       { id: 'tsPer32', label: 'True Shots per 32 (TS/32)', type: 'num' },
@@ -382,13 +383,22 @@
       const vision = rawGC === 'C' ? 'C' : 'G';
 
       const minutes = Number(g.min) || 0;
+      const resCode = (g.result || 'W').toUpperCase();
+      let margin = null;
+      const scoreMatch = String(g.score || '').match(/(\d+)\s*[-–]\s*(\d+)/);
+      if (scoreMatch) {
+        const diff = Math.abs(parseInt(scoreMatch[1], 10) - parseInt(scoreMatch[2], 10));
+        if (resCode === 'W') margin = diff;
+        else if (resCode === 'L') margin = -diff;
+      }
       return {
         seasonName: seasonName || '-',
         date: g.date || '-',
         glassesOrContacts: vision,
         opponent: g.opponent || '-',
-        result: (g.result || 'W').toUpperCase(),
+        result: resCode,
         score: g.score || '-',
+        margin,
         min: minutes,
         pts, reb, ast, stl, fto, fouls, drnFls,
         twoPm, twoPa, twoPct,
@@ -448,6 +458,7 @@
       }
 
       if (isNaN(targetVal)) return true;
+      if (catVal === null || catVal === undefined || isNaN(catVal)) return false;
 
       switch (rule.op) {
         case '>=': return catVal >= targetVal;
@@ -537,6 +548,21 @@
       const avgPm = (totals.plusMinus / n);
       const pmStr = (avgPm > 0 ? '+' : '') + avgPm.toFixed(1);
 
+      const marginGames = currentFilteredGames.filter(g => g.margin !== null);
+      const avgMargin = marginGames.length ? (marginGames.reduce((s, g) => s + g.margin, 0) / marginGames.length) : null;
+      const marginStr = avgMargin !== null ? ((avgMargin > 0 ? '+' : '') + avgMargin.toFixed(1)) : '-';
+      const marginColor = avgMargin === null ? 'var(--muted)' : (avgMargin >= 0 ? 'var(--green)' : 'var(--red)');
+      const winMargins = marginGames.filter(g => g.result === 'W');
+      const lossMargins = marginGames.filter(g => g.result === 'L');
+      let marginSub = '';
+      if (winMargins.length && lossMargins.length) {
+        const wAvg = (winMargins.reduce((s, g) => s + g.margin, 0) / winMargins.length).toFixed(1);
+        const lAvg = (lossMargins.reduce((s, g) => s + g.margin, 0) / lossMargins.length).toFixed(1);
+        marginSub = `W +${wAvg} • L ${lAvg}`;
+      } else if (marginGames.length > 0 && marginGames.length < n) {
+        marginSub = `${marginGames.length}/${n} scored`;
+      }
+
       const fgPct = totals.fga > 0 ? ((totals.fgm / totals.fga) * 100).toFixed(1) + '%' : '0.0%';
       const twoPct = totals.twoPa > 0 ? ((totals.twoPm / totals.twoPa) * 100).toFixed(1) + '%' : '0.0%';
       const threePct = totals.threePa > 0 ? ((totals.threePm / totals.threePa) * 100).toFixed(1) + '%' : '0.0%';
@@ -545,6 +571,11 @@
       document.getElementById('stats-summary').innerHTML = `
         <div class="stat-card"><div class="label">Games Matched</div><div class="val" style="color:var(--accent);">${n}</div></div>
         <div class="stat-card"><div class="label">Record</div><div class="val">${totals.wins}-${n - totals.wins}</div></div>
+        <div class="stat-card">
+          <div class="label">Avg Margin</div>
+          <div class="val" style="color:${marginColor};">${marginStr}</div>
+          ${marginSub ? `<div class="sub-count">${marginSub}</div>` : ''}
+        </div>
         <div class="stat-card"><div class="label">PPG</div><div class="val" style="color:var(--accent);">${ppg}</div></div>
         <div class="stat-card"><div class="label">RPG</div><div class="val">${rpg}</div></div>
         <div class="stat-card"><div class="label">APG</div><div class="val">${apg}</div></div>
